@@ -1,5 +1,6 @@
 from sklearn.metrics import accuracy_score, precision_score, recall_score, roc_auc_score
 from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
+from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.model_selection import GridSearchCV
 import pickle
 
@@ -9,21 +10,6 @@ def prepare_labels(df, return_col, threshold):
     df['label'] = (df[return_col] > threshold).astype(int)
     return df.dropna()
 
-
-# Original simple model
-# def train_model(X_train, y_train, model_path):
-#     model = RandomForestClassifier(n_estimators=100, random_state=42)
-#     model.fit(X_train, y_train)
-#     with open(model_path, 'wb') as f:
-#         pickle.dump(model, f)
-#     return model
-
-
-# Hyperparameter tuning and gridsearch
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
-from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.model_selection import GridSearchCV
-import pickle
 
 def train_model(X_train, y_train, model_type, model_path):
     if model_type == 'random_forest':

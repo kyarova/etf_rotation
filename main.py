@@ -1,12 +1,11 @@
 import os
-
-from sklearn.model_selection import train_test_split
-
+import pandas as pd
 from scripts.data_loader import load_data, fetch_etfs_prices_bulk
 from scripts.features import add_rolling_features, calculate_returns
 from scripts.model import prepare_labels, train_model, predict, test_model
 from scripts.strategy import select_top_etfs
 from scripts.utils import reformat_raw_data, create_data_path
+
 
 # Config
 MODEL_PATH = 'models/model.pkl'
@@ -32,7 +31,6 @@ ETFS_TO_FETCH = [
 ]
 START_DATE = '2005-01-01'
 END_DATE = '2025-01-01'
-SPLIT_DATE = '2022-01-01'
 
 # Read from cache option
 CACHE = True
@@ -56,26 +54,71 @@ df_returns = add_rolling_features(df_returns, WINDOWS)
 df_returns = prepare_labels(df_returns, return_col='Return', threshold=THRESHOLD)
 
 # Create a model
-train_df = df_returns[df_returns['Date'] < SPLIT_DATE]
-test_df = df_returns[df_returns['Date'] >= SPLIT_DATE]
+df_returns = df_returns.sort_values('Date')
+min_date = df_returns['Date'].min()
+max_date = df_returns['Date'].max()
 
-X_train = train_df[FEATURES]
-y_train = train_df['label']
-X_test = test_df[FEATURES]
-y_test = test_df['label']
+# Setup manual split
+# Sliding window: 10 years total = 8 train + 2 test
+total_window_years = 10
+train_years = 8
+test_years = 2
+shift_months = 12
 
-for MODEL_TYPE in MODEL_TYPE_LIST:
-    model = train_model(X_train, y_train, MODEL_TYPE, MODEL_PATH)
-    test_model(model, X_test, y_test)
+current_start = min_date
+results = []
+backtest_inputs = []
 
-# Predict and select top ETFs
-pred_probs = model.predict_proba(df_returns[FEATURES])[:, 1]
-top_etfs = select_top_etfs(df_returns[FEATURES], pred_probs)
+while current_start + pd.DateOffset(years=total_window_years) <= max_date:
 
-print("Top ETFs for next rotation:", top_etfs)
+    train_end = current_start + pd.DateOffset(years=train_years)
+    test_end = current_start + pd.DateOffset(years=total_window_years)
 
-# Started with:
-#     Accuracy: 0.490
-#     Precision: 0.533
-#     Recall: 0.628
-#     ROC AUC: 0.476
+    train_df = df_returns[(df_returns['Date'] >= current_start) & (df_returns['Date'] < train_end)]
+    test_df = df_returns[(df_returns['Date'] >= train_end) & (df_returns['Date'] < test_end)]
+
+    if len(train_df) == 0 or len(test_df) == 0:
+        print(f"Skipping window starting {current_start.date()} due to insufficient data.")
+        current_start += pd.DateOffset(months=shift_months)
+        continue
+
+    print(
+        f"\nTraining on: {current_start.date()} to {train_end.date()}, Testing on: {train_end.date()} to {test_end.date()}")
+
+    X_train = train_df[FEATURES]
+    y_train = train_df['label']
+    X_test = test_df[FEATURES]
+    y_test = test_df['label']
+
+    for MODEL_TYPE in MODEL_TYPE_LIST:
+        model = train_model(X_train, y_train, MODEL_TYPE, MODEL_PATH)
+
+        print(f"Testing {MODEL_TYPE} model...")
+        test_model(model, X_test, y_test)
+
+        pred_probs = model.predict_proba(X_test)[:, 1]
+
+        top_etfs, etf_prob_df = select_top_etfs(test_df, pred_probs, top_n=3)
+
+        print(f"Top ETFs ({MODEL_TYPE}) for window starting {current_start.date()}:", top_etfs)
+        print(etf_prob_df)
+
+        for _, row in etf_prob_df.iterrows():
+            results.append({
+                'model_type': MODEL_TYPE,
+                'window_start': current_start,
+                'train_end': train_end,
+                'test_end': test_end,
+                'Ticker': row['Ticker'],
+                'pred_prob': row['pred_prob'],
+                'is_top': row['Ticker'] in top_etfs
+            })
+
+    current_start += pd.DateOffset(months=shift_months)
+
+# Save detailed ETF prediction results
+results_df = pd.DataFrame(results)
+results_df.to_csv('results/model_etf_predictions_results.csv', index=False)
+
+print('Done')
+
