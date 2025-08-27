@@ -61,8 +61,7 @@ Build a classifier to predict whether an ETF's return over the next period (e.g.
 
 ## Next Steps
 
-* Improve feature engineering (e.g. volume)
-* Test other classifiers (XGBoost)
+* Predict something specific that affects the price vs predicting the price that is influenced by a lot of noise (e.g. if trading corn futures, predict weather that will affect crop)
 * Add a backtest to simulate how these predictions could inform portfolio decisions
 
 ---
